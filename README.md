@@ -97,3 +97,14 @@ http://localhost:5000
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details. 
+## Screenshots
+
+From actually running `app.py`:
+
+![The dashboard: six active models, empty state before any prediction is made](docs/screenshots/dashboard.png)
+
+![The prediction form: earthquake magnitude, gas level, ground swelling, temperature, seismic energy and deformation](docs/screenshots/predict-form.png)
+
+![The models page: all six classifiers report 100% on every metric. Those perfect scores come from the app's own synthetic training data, so they say more about the data than about real-world accuracy](docs/screenshots/models.png)
+
+Known issue found while taking these: submitting the web prediction form fails with a database error (`prediction.user_id` must not be null - the web route does not set it; the JWT API route does).
