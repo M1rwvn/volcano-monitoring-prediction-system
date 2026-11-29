@@ -157,8 +157,34 @@ class SystemHealth(db.Model):
     predictions_count= db.Column(db.Integer)
     alerts_count     = db.Column(db.Integer)
 
+def fix_legacy_schema():
+    """The committed instance/volcano_monitor.db was created before user_id became
+    nullable, so SQLite still enforces NOT NULL there and any insert without a
+    user fails (the web /predict form has no logged-in user to attach).
+    Rebuild those tables to match the models, keeping existing rows."""
+    if db.engine.dialect.name != 'sqlite':
+        return
+    from sqlalchemy import inspect
+    for table in ('prediction', 'alert'):
+        insp = inspect(db.engine)
+        if table not in insp.get_table_names():
+            continue
+        cols = {c['name']: c for c in insp.get_columns(table)}
+        uid = cols.get('user_id')
+        if uid is None or uid['nullable']:
+            continue
+        names = ', '.join(f'"{c}"' for c in cols)
+        with db.engine.begin() as conn:
+            conn.exec_driver_sql(f'ALTER TABLE "{table}" RENAME TO "{table}__old"')
+            db.metadata.tables[table].create(bind=conn)
+            conn.exec_driver_sql(
+                f'INSERT INTO "{table}" ({names}) SELECT {names} FROM "{table}__old"')
+            conn.exec_driver_sql(f'DROP TABLE "{table}__old"')
+        app.logger.info('Rebuilt %s with a nullable user_id (legacy schema)', table)
+
 with app.app_context():
     db.create_all()
+    fix_legacy_schema()
 
 @login_manager.user_loader
 def load_user(user_id):
@@ -1023,6 +1049,7 @@ def predict():
         plot_data = generate_plot(feats)
         save_prediction_to_history(None, feats, preds)
         p = Prediction(
+            user_id=current_user.id if current_user.is_authenticated else None,
             features=feats,
             predictions=preds, 
             anomalies=anomalies,
